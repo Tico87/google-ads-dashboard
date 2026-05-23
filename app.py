@@ -181,6 +181,12 @@ app.layout = html.Div([
                              style={"overflowX": "auto", "padding": "12px"}), width=12),
         ]),
 
+        html.Div("Resumo Financeiro", className="section-title"),
+        dbc.Row([
+            dbc.Col(html.Div(id="tabela-resumo", className="graph-card",
+                             style={"overflowX": "auto", "padding": "12px"}), width=12),
+        ]),
+
         dcc.Store(id="dados-store"),
         dcc.Store(id="keywords-store"),
         dcc.Store(id="ads-store"),
@@ -273,6 +279,7 @@ def carregar_dados(periodo, start_date, end_date):
         payload   = {
             "atual": df_a.to_json(date_format="iso", orient="records"),
             "prev":  df_p.to_json(date_format="iso", orient="records"),
+            "dias":  days,
         }
         return json.dumps(payload), campanhas
     except Exception as e:
@@ -519,6 +526,7 @@ def render_keywords(data):
     Output("grafico-ctr-cpc",          "figure"),
     Output("grafico-roas-cpa",         "figure"),
     Output("tabela-campanhas",         "children"),
+    Output("tabela-resumo",            "children"),
     Input("dados-store",               "data"),
     Input("filtro-campanha",           "value"),
 )
@@ -528,17 +536,18 @@ def update(dados_json, campanhas_sel):
     empty.update_layout(template=DARK, paper_bgcolor="#fff", plot_bgcolor="#fff")
 
     if not dados_json or dados_json == "{}":
-        return [], [], [], empty, empty, empty, []
+        return [], [], [], empty, empty, empty, [], []
 
     try:
-        p   = json.loads(dados_json)
-        df  = pd.DataFrame(json.loads(p["atual"]))
-        dfp = pd.DataFrame(json.loads(p["prev"]))
+        p    = json.loads(dados_json)
+        df   = pd.DataFrame(json.loads(p["atual"]))
+        dfp  = pd.DataFrame(json.loads(p["prev"]))
+        dias = int(p.get("dias", 30))
         if not df.empty:  df["data"]  = pd.to_datetime(df["data"])
         if not dfp.empty: dfp["data"] = pd.to_datetime(dfp["data"])
     except Exception as e:
         print(f"Erro leitura: {e}")
-        return [], [], [], empty, empty, empty, []
+        return [], [], [], empty, empty, empty, [], []
 
     dff  = df[df["campanha"].isin(campanhas_sel)]   if campanhas_sel else df.copy()
     dffp = dfp[dfp["campanha"].isin(campanhas_sel)] if campanhas_sel else dfp.copy()
@@ -714,7 +723,64 @@ def update(dados_json, campanhas_sel):
         fig3 = empty
         tabela = []
 
-    return row1, row2, row3, fig1, fig2, fig3, tabela
+    # Tabela de resumo financeiro
+    investimento  = custo
+    custo_por_conv = custo / conv if conv else 0
+    valor_medio_dia = vconv / dias if dias else 0
+    roi = (vconv - custo) / custo * 100 if custo else 0
+    dezesseis_pct = vconv * 0.16
+
+    resumo_record = [{
+        "Investimento":            investimento,
+        "Custo por Conversão":     custo_por_conv,
+        "Conversões":              conv,
+        "Valor Convertido":        vconv,
+        "Valor Médio por Dia":     valor_medio_dia,
+        "ROI":                     roi,
+        "16% dos Valores Conv.":   dezesseis_pct,
+    }]
+
+    fmt_brl_r = Format(scheme=Scheme.fixed, precision=2, symbol=Symbol.yes, symbol_prefix="R$ ")
+    fmt_pct_r = Format(scheme=Scheme.fixed, precision=2, symbol=Symbol.yes, symbol_suffix="%")
+    fmt_dec_r = Format(scheme=Scheme.fixed, precision=1)
+
+    resumo = dash_table.DataTable(
+        data=resumo_record,
+        columns=[
+            {"name": "Investimento",          "id": "Investimento",          "type": "numeric", "format": fmt_brl_r},
+            {"name": "Custo por Conversão",   "id": "Custo por Conversão",   "type": "numeric", "format": fmt_brl_r},
+            {"name": "Conversões",            "id": "Conversões",            "type": "numeric", "format": fmt_dec_r},
+            {"name": "Valor Convertido",      "id": "Valor Convertido",      "type": "numeric", "format": fmt_brl_r},
+            {"name": "Valor Médio por Dia",   "id": "Valor Médio por Dia",   "type": "numeric", "format": fmt_brl_r},
+            {"name": "ROI",                   "id": "ROI",                   "type": "numeric", "format": fmt_pct_r},
+            {"name": "16% dos Valores Conv.", "id": "16% dos Valores Conv.", "type": "numeric", "format": fmt_brl_r},
+        ],
+        style_table={"overflowX": "auto"},
+        style_header={
+            "backgroundColor": "#f9fafb",
+            "color": "#374151",
+            "fontWeight": "700",
+            "fontSize": "11px",
+            "fontFamily": "Segoe UI, sans-serif",
+            "border": "1px solid #e5e7eb",
+            "borderBottom": "2px solid #e5e7eb",
+            "textAlign": "left",
+            "padding": "10px 14px",
+        },
+        style_cell={
+            "backgroundColor": "#fff",
+            "color": "#111827",
+            "fontSize": "13px",
+            "fontFamily": "Segoe UI, sans-serif",
+            "fontWeight": "600",
+            "border": "1px solid #e5e7eb",
+            "textAlign": "left",
+            "padding": "12px 16px",
+            "minWidth": "120px",
+        },
+    )
+
+    return row1, row2, row3, fig1, fig2, fig3, tabela, resumo
 
 
 if __name__ == "__main__":
