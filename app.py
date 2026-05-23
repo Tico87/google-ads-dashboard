@@ -165,7 +165,8 @@ app.layout = html.Div([
 
         html.Div("Tabela Detalhada", className="section-title"),
         dbc.Row([
-            dbc.Col(html.Div(dcc.Graph(id="tabela-campanhas"), className="graph-card"), width=12),
+            dbc.Col(html.Div(id="tabela-campanhas", className="graph-card",
+                             style={"overflowX": "auto", "padding": "12px"}), width=12),
         ]),
 
         html.Div("Conversões por Anúncio", className="section-title"),
@@ -517,7 +518,7 @@ def render_keywords(data):
     Output("grafico-custo-conversoes", "figure"),
     Output("grafico-ctr-cpc",          "figure"),
     Output("grafico-roas-cpa",         "figure"),
-    Output("tabela-campanhas",         "figure"),
+    Output("tabela-campanhas",         "children"),
     Input("dados-store",               "data"),
     Input("filtro-campanha",           "value"),
 )
@@ -527,7 +528,7 @@ def update(dados_json, campanhas_sel):
     empty.update_layout(template=DARK, paper_bgcolor="#fff", plot_bgcolor="#fff")
 
     if not dados_json or dados_json == "{}":
-        return [], [], [], empty, empty, empty, empty
+        return [], [], [], empty, empty, empty, []
 
     try:
         p   = json.loads(dados_json)
@@ -537,7 +538,7 @@ def update(dados_json, campanhas_sel):
         if not dfp.empty: dfp["data"] = pd.to_datetime(dfp["data"])
     except Exception as e:
         print(f"Erro leitura: {e}")
-        return [], [], [], empty, empty, empty, empty
+        return [], [], [], empty, empty, empty, []
 
     dff  = df[df["campanha"].isin(campanhas_sel)]   if campanhas_sel else df.copy()
     dffp = dfp[dfp["campanha"].isin(campanhas_sel)] if campanhas_sel else dfp.copy()
@@ -637,37 +638,81 @@ def update(dados_json, campanhas_sel):
             barmode="group", title="ROAS e CPA por Campanha", template=DARK, paper_bgcolor="#fff", plot_bgcolor="#fff",
         )
 
-        tabela = go.Figure(data=[go.Table(
-            columnwidth=[220,100,110,90,70,90,90,110,130,80,100],
-            header=dict(
-                values=["Campanha","Custo","Impressões","Cliques","CTR","CPC","CPM",
-                        "Conversões","Valor Conv.","ROAS","CPA"],
-                fill_color="#f3f4f6", font=dict(color="#6b7280", size=12),
-                align="left", height=36,
-            ),
-            cells=dict(
-                values=[
-                    pc["campanha"],
-                    pc["custo"].map("R$ {:,.2f}".format),
-                    pc["impressoes"].map("{:,.0f}".format),
-                    pc["cliques"].map("{:,.0f}".format),
-                    pc["ctr"].map("{:.2f}%".format),
-                    pc["custo"].div(pc["cliques"].replace(0,1)).map("R$ {:,.2f}".format),
-                    pc["cpm"].map("R$ {:,.2f}".format),
-                    pc["conversoes"].map("{:,.1f}".format),
-                    pc["valor_conv"].map("R$ {:,.2f}".format),
-                    pc["roas"].map("{:.2f}x".format),
-                    pc["cpa"].map("R$ {:,.2f}".format),
-                ],
-                fill_color=[["#f9fafb","#fff"] * len(pc)],
-                font=dict(color="#111827", size=11),
-                align="left", height=32,
-            )
-        )])
-        tabela.update_layout(title="Detalhamento por Campanha",
-                             paper_bgcolor="#fff", margin=dict(t=40))
+        fmt_brl = Format(scheme=Scheme.fixed, precision=2, symbol=Symbol.yes, symbol_prefix="R$ ")
+        fmt_int = Format(scheme=Scheme.fixed, precision=0, group=True)
+        fmt_pct = Format(scheme=Scheme.fixed, precision=2, symbol=Symbol.yes, symbol_suffix="%")
+        fmt_dec = Format(scheme=Scheme.fixed, precision=2)
+        fmt_x   = Format(scheme=Scheme.fixed, precision=2)
+
+        pc_tab = pc.copy()
+        pc_tab["cpc"] = pc_tab["custo"] / pc_tab["cliques"].replace(0, 1)
+        tab_records = pc_tab.rename(columns={
+            "campanha":    "Campanha",
+            "custo":       "Custo",
+            "impressoes":  "Impressões",
+            "cliques":     "Cliques",
+            "ctr":         "CTR",
+            "cpc":         "CPC",
+            "cpm":         "CPM",
+            "conversoes":  "Conversões",
+            "valor_conv":  "Valor Conv.",
+            "roas":        "ROAS",
+            "cpa":         "CPA",
+        })[["Campanha","Custo","Impressões","Cliques","CTR","CPC","CPM",
+            "Conversões","Valor Conv.","ROAS","CPA"]].to_dict("records")
+
+        tabela = dash_table.DataTable(
+            data=tab_records,
+            columns=[
+                {"name": "Campanha",    "id": "Campanha",    "type": "text"},
+                {"name": "Custo",       "id": "Custo",       "type": "numeric", "format": fmt_brl},
+                {"name": "Impressões",  "id": "Impressões",  "type": "numeric", "format": fmt_int},
+                {"name": "Cliques",     "id": "Cliques",     "type": "numeric", "format": fmt_int},
+                {"name": "CTR",         "id": "CTR",         "type": "numeric", "format": fmt_pct},
+                {"name": "CPC",         "id": "CPC",         "type": "numeric", "format": fmt_brl},
+                {"name": "CPM",         "id": "CPM",         "type": "numeric", "format": fmt_brl},
+                {"name": "Conversões",  "id": "Conversões",  "type": "numeric", "format": fmt_dec},
+                {"name": "Valor Conv.", "id": "Valor Conv.", "type": "numeric", "format": fmt_brl},
+                {"name": "ROAS",        "id": "ROAS",        "type": "numeric", "format": fmt_x},
+                {"name": "CPA",         "id": "CPA",         "type": "numeric", "format": fmt_brl},
+            ],
+            sort_action="native",
+            sort_mode="single",
+            style_table={"overflowX": "auto"},
+            style_header={
+                "backgroundColor": "#f9fafb",
+                "color": "#374151",
+                "fontWeight": "700",
+                "fontSize": "11px",
+                "fontFamily": "Segoe UI, sans-serif",
+                "border": "1px solid #e5e7eb",
+                "borderBottom": "2px solid #e5e7eb",
+                "textAlign": "left",
+                "padding": "10px 14px",
+                "cursor": "pointer",
+            },
+            style_cell={
+                "backgroundColor": "#fff",
+                "color": "#111827",
+                "fontSize": "12px",
+                "fontFamily": "Segoe UI, sans-serif",
+                "border": "1px solid #e5e7eb",
+                "textAlign": "left",
+                "padding": "10px 14px",
+                "minWidth": "80px",
+                "maxWidth": "220px",
+                "overflow": "hidden",
+                "textOverflow": "ellipsis",
+            },
+            style_data_conditional=[
+                {"if": {"row_index": "odd"}, "backgroundColor": "#f9fafb"},
+                {"if": {"state": "selected"}, "backgroundColor": "#eff6ff",
+                 "border": "1px solid #bfdbfe"},
+            ],
+        )
     else:
-        fig3 = tabela = empty
+        fig3 = empty
+        tabela = []
 
     return row1, row2, row3, fig1, fig2, fig3, tabela
 
