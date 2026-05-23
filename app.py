@@ -9,7 +9,7 @@ import os
 import json
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from data.fetch_data import _fetch, fetch_keywords, fetch_ads
+from data.fetch_data import _fetch, fetch_keywords, fetch_ads, get_client
 
 CUSTOMER_ID = "5047091660"
 
@@ -262,9 +262,7 @@ def carregar_dados(periodo, start_date, end_date):
         prev_end   = start - timedelta(days=1)
         prev_start = prev_end - timedelta(days=days - 1)
 
-        from google.ads.googleads.client import GoogleAdsClient
-        yaml_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "google-ads.yaml")
-        client  = GoogleAdsClient.load_from_storage(yaml_path)
+        client  = get_client()
         service = client.get_service("GoogleAdsService")
 
         df_a = _fetch(service, CUSTOMER_ID, start.strftime("%Y-%m-%d"),      end.strftime("%Y-%m-%d"))
